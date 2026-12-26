@@ -67,7 +67,7 @@ impl App {
             score,
             mood: None,
             first_run,
-            status: notice.unwrap_or_else(|| "listo para sonar".to_string()),
+            status: notice.unwrap_or_else(|| "audio listo".to_string()),
         };
         let session = Session::new(
             state,
@@ -291,8 +291,10 @@ impl eframe::App for App {
             });
             ui.add_space(4.0);
 
-            // biblioteca de acordes
-            egui::ScrollArea::vertical().id_salt("banco").max_height(196.0).show(ui, |ui| {
+            // biblioteca de acordes: exactamente 3 filas visibles (el resto se desplaza)
+            let gap = ui.spacing().item_spacing.y;
+            let bank_h = 3.0 * 54.0 + 2.0 * gap + 1.0;
+            egui::ScrollArea::vertical().id_salt("banco").max_height(bank_h).show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     for chord in self.session.catalog() {
                         let (rect, resp) = ui.allocate_exact_size(egui::vec2(78.0, 54.0), Sense::click_and_drag());
