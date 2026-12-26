@@ -292,7 +292,7 @@ impl eframe::App for App {
             ui.add_space(4.0);
 
             // biblioteca de acordes
-            egui::ScrollArea::vertical().id_salt("banco").max_height(150.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("banco").max_height(196.0).show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     for chord in self.session.catalog() {
                         let (rect, resp) = ui.allocate_exact_size(egui::vec2(78.0, 54.0), Sense::click_and_drag());
