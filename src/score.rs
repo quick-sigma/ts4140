@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::sound::SynthPatch;
 use crate::theory::{Chord, Quality};
 
 pub const MAX_SLOTS: usize = 32;
@@ -84,6 +85,9 @@ pub struct Score {
     /// Cuántos acordes abarca el bucle (0 solo si la cinta está vacía).
     pub head_len: usize,
     pub slots: Vec<Slot>,
+    /// Ajustes del sintetizador (3 canales con unísono) que toca la cinta.
+    #[serde(default)]
+    pub synth: SynthPatch,
 }
 
 impl Default for Score {
@@ -104,6 +108,7 @@ impl Default for Score {
                 mk(7, Quality::Major, 4, Style::Acorde),  // G
                 mk(4, Quality::Minor, 4, Style::Arpegio), // Em (fuera del bucle: apagado)
             ],
+            synth: SynthPatch::default(),
         }
     }
 }
@@ -245,6 +250,7 @@ mod tests {
                 slot(0, Style::Arpegio, 4), // C
                 slot(7, Style::Acorde, 4),  // G
             ],
+            synth: SynthPatch::default(),
         }
     }
 
@@ -350,6 +356,7 @@ mod tests {
             head_start: 0,
             head_len: 0,
             slots: vec![],
+            synth: SynthPatch::default(),
         };
         e.normalize_head();
         assert_eq!((e.head_start, e.head_len), (0, 0));

@@ -1,6 +1,8 @@
 mod geom;
 mod paint;
+mod synth_view;
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Rect, Sense};
@@ -8,6 +10,7 @@ use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Rect, Sense};
 use crate::app::{AppState, Session};
 use crate::audio;
 use crate::engine;
+use crate::files;
 use crate::score::{Score, Slot, TapeEdit};
 use crate::store::JsonFileStore;
 use crate::theory::{BasicTheory, Chord, Mood};
@@ -16,6 +19,13 @@ use geom::*;
 use paint::*;
 
 const AUTOSAVE: &str = "ts4140.json";
+
+/// Las dos pestañas del instrumento: primero el sintetizador, después las cintas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Tab {
+    Synth,
+    Cintas,
+}
 
 pub fn run(score: Score, first_run: bool) -> eframe::Result {
     let options = eframe::NativeOptions {
@@ -53,21 +63,28 @@ enum DragKind {
 }
 
 pub struct App {
-    session: Session,
+    pub(super) session: Session,
     drag: Option<DragKind>,
     tape_rect: Rect,
     pps: f32,
+    pub(super) tab: Tab,
+    pub(super) focus_channel: usize,
+    pub(super) held_note: Option<i32>,
+    pub(super) import_layer: Option<usize>,
+    pub(super) browser_dir: PathBuf,
 }
 
 impl App {
     pub fn new(score: Score, first_run: bool) -> Self {
         let program = engine::compile(&score);
-        let (audio_out, notice) = audio::open(program);
+        let sound = files::sound_from_score(&score);
+        let (audio_out, notice) = audio::open(program, &sound);
         let state = AppState {
             score,
             mood: None,
             first_run,
             status: notice.unwrap_or_else(|| "audio listo".to_string()),
+            extra: sound.extra.clone(),
         };
         let session = Session::new(
             state,
@@ -80,6 +97,11 @@ impl App {
             drag: None,
             tape_rect: Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(0.0, 0.0)),
             pps: 8.0,
+            tab: if first_run { Tab::Cintas } else { Tab::Synth },
+            focus_channel: 0,
+            held_note: None,
+            import_layer: None,
+            browser_dir: files::browser_start(),
         }
     }
 
@@ -199,7 +221,7 @@ impl eframe::App for App {
         if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
             self.session.toggle_play();
         }
-        if ctx.input(|i| i.key_pressed(egui::Key::Backspace)) {
+        if ctx.input(|i| i.key_pressed(egui::Key::Backspace)) && self.tab == Tab::Cintas {
             let n = self.session.state.score.slots.len();
             if n > 0 {
                 self.session.apply(TapeEdit::Remove(n - 1));
@@ -259,13 +281,34 @@ impl eframe::App for App {
         };
         let (hs, hl) = engine::head_range(&self.session.state.score);
 
+        // teclado de prueba siempre pegado abajo en la pestaña del sintetizador
+        if self.tab == Tab::Synth {
+            egui::Panel::bottom("teclado_synth")
+                .show_separator_line(false)
+                .frame(
+                    egui::Frame::new()
+                        .fill(Color32::from_rgb(14, 16, 22))
+                        .inner_margin(egui::Margin::symmetric(10, 6)),
+                )
+                .show(ui, |ui| {
+                    self.keyboard_panel(ui);
+                });
+        }
+
         egui::CentralPanel::default().show(ui, |ui| {
             ui.painter().rect_filled(ui.max_rect(), CornerRadius::ZERO, Color32::from_rgb(16, 18, 24));
 
             // cabecera
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("TS-4140").size(24.0).strong().color(Color32::from_rgb(235, 240, 250)));
-                ui.label(egui::RichText::new("acordes").size(13.0).color(Color32::from_rgb(120, 130, 150)));
+                ui.label(
+                    egui::RichText::new(match self.tab {
+                        Tab::Synth => "sintetizador",
+                        Tab::Cintas => "acordes",
+                    })
+                    .size(13.0)
+                    .color(Color32::from_rgb(120, 130, 150)),
+                );
                 ui.add_space(10.0);
                 let resp = transport_button(ui, playing)
                     .on_hover_text(if playing { "parar (espacio)" } else { "tocar (espacio)" });
@@ -275,6 +318,24 @@ impl eframe::App for App {
                 ui.add_space(6.0);
                 ui.add(egui::Slider::new(&mut self.session.state.score.bpm, 50.0..=200.0).text("velocidad"));
             });
+
+            // pestañas: 1 · sintetizador, 2 · cintas de acordes
+            ui.horizontal(|ui| {
+                for (tab, label) in [(Tab::Synth, "1 · Sintetizador"), (Tab::Cintas, "2 · Cintas de acordes")] {
+                    if ui
+                        .selectable_label(self.tab == tab, egui::RichText::new(label).size(15.0))
+                        .clicked()
+                    {
+                        if let Some(m) = self.held_note.take() {
+                            self.session.key_up(m);
+                        }
+                        self.tab = tab;
+                    }
+                }
+            });
+            ui.separator();
+
+            if self.tab == Tab::Cintas {
             ui.add_space(6.0);
 
             // atmósferas
@@ -555,6 +616,9 @@ impl eframe::App for App {
                     .color(Color32::from_gray(130)),
             );
             ui.label(egui::RichText::new(&self.session.state.status).size(12.0).color(Color32::from_gray(110)));
+            } else {
+                self.synth_tab(ui);
+            }
 
             if self.session.state.first_run {
                 self.onboarding(ui);
@@ -580,10 +644,10 @@ impl eframe::App for App {
             }
         }
 
-        if self.drag.is_none() {
+        if self.drag.is_none() && !ctx.egui_is_using_pointer() {
             self.session.save_if_dirty();
         }
-        if self.session.playing() {
+        if self.session.playing() || self.held_note.is_some() {
             ctx.request_repaint_after(Duration::from_millis(30));
         }
     }

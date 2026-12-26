@@ -40,7 +40,8 @@ fn main() {
             seconds,
         } => {
             let score = load_or_exit(&input);
-            let samples = player::render(&engine::compile(&score), seconds, 48_000);
+            let sound = ts4140::files::sound_from_score(&score);
+            let samples = player::render_with(&engine::compile(&score), &sound, seconds, 48_000);
             wav::write_wav(Path::new(&output), &samples, 48_000).unwrap_or_else(|e| {
                 eprintln!("no se pudo escribir {output}: {e}");
                 std::process::exit(1);
@@ -62,7 +63,8 @@ fn main() {
         }
         Command::Play { input, seconds } => {
             let score = load_or_exit(&input);
-            let audio = live::open(engine::compile(&score)).unwrap_or_else(|e| {
+            let sound = ts4140::files::sound_from_score(&score);
+            let audio = live::open(engine::compile(&score), sound).unwrap_or_else(|e| {
                 eprintln!("no se pudo abrir el audio: {e}");
                 std::process::exit(1);
             });

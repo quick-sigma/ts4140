@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use crate::engine::Program;
+use crate::sound::Sound;
 
 /// Puerto de salida de audio: lo único que la aplicación necesita del mundo exterior sonora.
 pub trait AudioOut {
@@ -9,6 +10,11 @@ pub trait AudioOut {
     fn set_playing(&self, playing: bool);
     fn playing(&self) -> bool;
     fn step(&self) -> u64;
+    /// Aplica un sonido nuevo en caliente (por defecto no hace nada).
+    fn set_sound(&self, _sound: &Sound) {}
+    /// Tecla pulsada / soltada para probar el sonido.
+    fn note_on(&self, _midi: i32) {}
+    fn note_off(&self, _midi: i32) {}
 }
 
 /// Adaptador nulo: la interfaz sigue funcionando aunque no haya dispositivo de sonido.
@@ -55,8 +61,8 @@ impl AudioOut for SilentAudio {
 }
 
 /// Fábrica del puerto: intenta abrir el audio real (`live::open`) y, si no puede, devuelve silencio.
-pub fn open(program: Program) -> (Box<dyn AudioOut>, Option<String>) {
-    match crate::live::open(program) {
+pub fn open(program: Program, sound: &Sound) -> (Box<dyn AudioOut>, Option<String>) {
+    match crate::live::open(program, sound.clone()) {
         Ok(a) => (Box::new(a), None),
         Err(e) => (
             Box::new(SilentAudio::new()),

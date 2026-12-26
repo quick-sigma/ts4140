@@ -146,6 +146,7 @@ mod tests {
             head_start,
             head_len,
             slots,
+            synth: crate::sound::SynthPatch::default(),
         }
     }
 

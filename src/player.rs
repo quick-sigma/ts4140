@@ -1,4 +1,5 @@
 use crate::engine::Program;
+use crate::sound::Sound;
 use crate::synth::{midi_to_hz, Instrument, Synth};
 
 pub struct Echo {
@@ -34,6 +35,7 @@ pub struct Player<I: Instrument = Synth> {
     synth: I,
     echo: Echo,
     last_hz: f32,
+    sound: Sound,
 }
 
 impl<I: Instrument> Player<I> {
@@ -53,9 +55,35 @@ impl<I: Instrument> Player<I> {
             synth,
             echo: Echo::new(sr, 0.1),
             last_hz: 440.0,
+            sound: Sound::default(),
         };
         p.set_program(program);
         p
+    }
+
+    /// Reproductor con un sonido concreto (3 canales + tablas importadas).
+    pub fn with_sound(program: Program, sr: f32, sound: &Sound, synth: I) -> Self {
+        let mut p = Self::with_instrument(program, sr, synth);
+        p.set_sound(sound);
+        p
+    }
+
+    /// Cambia el sonido sin cortar las notas que ya suenan.
+    pub fn set_sound(&mut self, sound: &Sound) {
+        self.sound = sound.clone();
+        self.synth.set_sound(sound);
+    }
+
+    pub fn sound(&self) -> &Sound {
+        &self.sound
+    }
+
+    pub fn note_on(&mut self, midi: i32) {
+        self.synth.note_on(midi);
+    }
+
+    pub fn note_off(&mut self, midi: i32) {
+        self.synth.note_off(midi);
     }
 
     /// Cambia la partitura en caliente: conserva el paso y las voces.
@@ -100,6 +128,12 @@ impl<I: Instrument> Player<I> {
         let (dry, send) = self.synth.next_sample(self.sr);
         (dry + self.echo.process(send) * 0.7).clamp(-1.0, 1.0)
     }
+
+    /// Un bloque con la cinta parada: solo suenan las teclas pulsadas, el paso no avanza.
+    pub fn next_idle_sample(&mut self) -> f32 {
+        let (dry, send) = self.synth.next_sample(self.sr);
+        (dry + self.echo.process(send) * 0.7).clamp(-1.0, 1.0)
+    }
 }
 
 impl Player<Synth> {
@@ -109,7 +143,12 @@ impl Player<Synth> {
 }
 
 pub fn render(program: &Program, seconds: f32, sr: u32) -> Vec<f32> {
-    let mut p = Player::new(program.clone(), sr as f32);
+    render_with(program, &Sound::default(), seconds, sr)
+}
+
+/// Igual que `render` pero con el sonido dado (por ejemplo el guardado en la partitura).
+pub fn render_with(program: &Program, sound: &Sound, seconds: f32, sr: u32) -> Vec<f32> {
+    let mut p = Player::with_sound(program.clone(), sr as f32, sound, Synth::new());
     let n = (seconds.max(0.0) * sr as f32) as usize;
     let mut out = Vec::with_capacity(n);
     for _ in 0..n {
@@ -248,5 +287,54 @@ mod tests {
         assert_eq!(calls[1].1, 440.0);
         assert!((calls[1].2 - 523.2511).abs() < 0.01, "hz {}", calls[1].2);
         assert_eq!(calls[1].3, 0.8);
+    }
+
+    #[test]
+    fn render_with_usa_el_sonido_personalizado() {
+        let prog = compile(&Score::default());
+        let mut sound = crate::sound::Sound::default();
+        sound.patch.layers[0].wave = "vidrio".into();
+        sound.patch.layers[0].voices = 6;
+        sound.patch.layers[0].detune = 20.0;
+        let out = render_with(&prog, &sound, 2.0, 48_000);
+        assert_eq!(out.len(), 96_000);
+        assert!(out.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
+        let peak = out.iter().fold(0.0f32, |a, &x| a.max(x.abs()));
+        assert!(peak > 0.05, "pico {peak}");
+    }
+
+    #[test]
+    fn teclado_suena_con_la_cinta_parada_sin_avanzar_el_paso() {
+        let prog = compile(&Score::default());
+        let mut p = Player::with_sound(
+            prog,
+            48_000.0,
+            &crate::sound::Sound::default(),
+            Synth::new(),
+        );
+        p.note_on(60);
+        let mut peak = 0.0f32;
+        for _ in 0..4000 {
+            peak = peak.max(p.next_idle_sample().abs());
+        }
+        assert!(peak > 0.02, "pico {peak}");
+        assert_eq!(p.step_count(), 0);
+        p.note_off(60);
+        let mut last = 1.0f32;
+        for _ in 0..120_000 {
+            last = p.next_idle_sample();
+        }
+        assert!(last.abs() < 1e-4, "resto {last}");
+        assert_eq!(p.step_count(), 0);
+    }
+
+    #[test]
+    fn set_sound_actualiza_el_sonido_del_reproductor() {
+        let prog = compile(&Score::default());
+        let mut p = Player::new(prog, 48_000.0);
+        let mut s = crate::sound::Sound::default();
+        s.patch.layers[2].wave = "órgano".into();
+        p.set_sound(&s);
+        assert_eq!(p.sound().patch.layers[2].wave, "órgano");
     }
 }

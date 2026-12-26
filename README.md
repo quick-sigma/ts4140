@@ -1,36 +1,84 @@
-# TS-4140 Cintas de Acordes
+# TS-4140 · Sintetizador de 3 canales + Cintas de Acordes
 
-Un instrumento para construir progresiones sin saber teoría: arrastra acordes
-(Am, F, C, G...) a una cinta, marca con el corchete de arriba qué trozo se
-repite en bucle y pulsa el botón redondo. Cada acorde lo eliges entero, en
-arpegio o en una sola nota, y el programa te sugiere qué acorde va bien
-después y te deja filtrar los acordes por cómo suenan de ánimo.
+Dos pestañas en el mismo instrumento, con «feeling» de VST y teclado siempre
+pegado abajo en la pestaña del sintetizador:
+
+1. **Sintetizador**: diseño en tarjetas oscuras (estilo Vital) con tres
+   canales A/B/C a la izquierda (onda con selector y vista grande, nivel,
+   octava, unísono de 1–8 voces con desafinado y apertura, y carga de WAV),
+   y una columna derecha con **Envolvente ADSR** (gráfica + ataque, caída,
+   sostén, cola) y **LFO** (forma, velocidad en Hz, profundidad y destino:
+   afinación ±100 cents o volumen / trémolo). Abajo, fijo: pista, estado y
+   teclado de prueba de dos octavas (Do3–Si4). Si la cinta está sonando,
+   cualquier cambio se oye en caliente.
+2. **Cintas de acordes**: arrastra acordes (Am, F, C, G...) a una cinta, marca
+   con el corchete de arriba qué trozo se repite en bucle y pulsa el botón
+   redondo. Cada acorde suena entero, en arpegio o en una sola nota; la fila
+   «combina con» sugiere acordes que encajan y las atmósferas filtran la
+   biblioteca. La cinta toca con el sintetizador de la pestaña 1.
 
 ## Uso
     cargo run --release -- app
     cargo run --release -- play assets/demo.json 10
     cargo run --release -- render assets/demo.json out/demo.wav 8
-    cargo run --release -- init assets/demo.json
+    cargo run --release -- init [otro.json]
 
-## Cómo se toca
+Todo se autoguarda en `ts4140.json` (cinta + sonido). La primera vez sale una
+tarjeta de ayuda en la pestaña de cintas.
+
+## Pestaña 1 · Sintetizador
+- **Sonido de partida**: `inicial`, `gigante`, `cristal`, `bajo`.
+- **Canales A/B/C** (se mezclan siempre), tarjetas apiladas a la izquierda:
+  - `<` `>` cambia la onda entre las 8 de ejemplo (`seno`, `triángulo`,
+    `sierra`, `cuadrada`, `pulso 25%`, `órgano`, `vidrio`, `voz`) y las
+    importadas de WAV; el panel central dibuja la forma de onda.
+  - `nivel` (0–1), `octava` (-2…+2).
+  - `UNÍSONO`: `voces` (1–8), `desaf.` (desafinado hasta 60 cents repartido
+    entre las voces) y `apert.` (apertura: atenúa las voces más desafinadas).
+- **Envolvente** (tarjeta derecha arriba): gráfica ADSR con nodos y cuatro
+  mandos: `ataque` (0.001–1.5 s), `caída` (0.005–1.5 s), `sostén` (0–1),
+  `cola` / liberación (0.01–2 s). Se aplica a las notas de la cinta y al
+  teclado (soltar una tecla dispara la cola).
+- **LFO** (tarjeta derecha abajo): ondas `seno`, `triángulo`, `sierra`,
+  `cuadrada`; `velocidad` 0.05–20 Hz; `profundidad` 0–1; destino `afinación`
+  (vibrato de ±`profundidad`×100 cents) o `volumen` (trémolo hasta el 100 %).
+  La gráfica muestra dos ciclos y la amplitud efectiva.
+- **Cargar WAV**: botón `WAV…` en cada canal (abre un navegador que empieza en
+  `assets/ondas/`) o arrastra un `.wav` a la ventana; entra en el canal
+  enfocado (el último que tocaste; A por defecto). El WAV se convierte en una
+  vuelta: se busca un ciclo entre dos cruces ascendentes por cero, se quita la
+  continua, se normaliza y se remuestrea a 2048 muestras. Se guarda la ruta
+  del archivo en `ts4140.json` y se recarga al abrir.
+- **Teclado de prueba** (panel inferior fijo): mantén pulsada una tecla
+  (Do3–Si4) para oír el sonido aunque la cinta esté parada; al soltar se apaga
+  con la cola de la envolvente. Si el puntero se mueve con el botón pulsado,
+  la nota se mantiene hasta soltar.
+- **En caliente**: con la cinta sonando (botón redondo o `Espacio`), mover
+  canales, envolvente o LFO cambia las notas que ya están sonando, sin cortar
+  el bucle.
+- Hay 4 ondas WAV de ejemplo en `assets/ondas/` para probar la importación.
+
+## Pestaña 2 · Cintas de acordes
 - Atmósferas (todos, feliz, triste, tensa, soñadora, abierta, misteriosa):
   filtran la biblioteca de acordes de arriba.
 - Clic en una ficha de la biblioteca: la añade al final de la cinta.
   Arrástrala a la cinta para insertarla donde quieras (fantasma de la ficha).
 - En la cinta: clic = entero / arpegio / una nota; borde derecho = duración
-  (1-8 tiempos, burbuja mientras arrastras); cuerpo = mover; clic derecho = quitar.
+  (1–8 tiempos, burbuja mientras arrastras); cuerpo = mover; clic derecho = quitar.
 - Corchete azul claro de arriba = bucle. Arrastra sus asas (inicio/fin) o su
   cuerpo; lo de fuera del corchete se ve apagado y no suena.
 - Fila "X combina con": su relativa, subdominante, dominante y mismo bajo.
   Clic en una sugerencia = la añade al final de la cinta.
 - Botón redondo verde (o Espacio): toca; naranja: para. "velocidad" = tempo.
-- Todo se autoguarda en ts4140.json; la primera vez sale una tarjeta de ayuda.
+- `Retroceso` = quitar el último acorde.
 
 ## Detalles
 - Un tiempo = negra; un acorde dura 1-8 tiempos (4 pasos de semicorchea cada uno).
 - Acordes: 12 raíces x 8 calidades (mayor, menor, 7, maj7, m7, sus4, dim, aug).
-- Sonido: oscilador con distorsión de fase según calidad, glissando de 45 ms
-  entre notas seguidas, aire, coro, eco de 3 semicorcheas; arpegio con pluck;
-  mono 48 kHz; WAV PCM16.
+- Sonido: 3 canales x unísono (hasta 8 voces) sobre tablas de 2048 muestras,
+  mezcla normalizada por 1/sqrt(voces); envolvente ADSR y LFO globales;
+  glissando de 45 ms entre notas seguidas de la cinta, aire de arpegio
+  (`pluck`), eco de 3 semicorcheas; mono 48 kHz; WAV PCM16.
 - Límites: 32 acordes en la cinta (solo hay una cinta) y el bucle sin
   cruzar el final de la cinta.
+- Capturas en `capturas/`: 01–03 cintas de acordes, 04–05 sintetizador.
