@@ -91,11 +91,13 @@ aplicaciones del usuario:
 
 Copia el lanzador `~/.local/bin/ts4140`, el icono (`ts4140.svg` + PNG 256) y
 la entrada `~/.local/share/applications/ts4140.desktop` («TS-4140»). El
-lanzador ejecuta `cargo build --release` (rápido si ya está al día) y abre
-`target/release/ts4140 app`: así **siempre se abre la última versión
-compilada**; si la compilación falla avisa con `notify-send` y deja el detalle
-en `~/.cache/ts4140-lanzador.log`. Si mueves la carpeta del proyecto,
-vuelve a ejecutar `instalar-menu.sh`.
+lanzador ejecuta `cargo build --release` solo si el código es más nuevo que el
+binario y abre `target/release/ts4140 app`: así **siempre se abre la última
+versión compilada**. Mientras compila avisa con `notify-send` («compilando la
+última versión…», la primera vez tarda unos minutos); si falla, avisa y abre
+el último binario de debug si existe, dejando el detalle en
+`~/.cache/ts4140-lanzador.log`. También evita abrir dos ventanas a la vez. Si
+mueves la carpeta del proyecto, vuelve a ejecutar `instalar-menu.sh`.
 
 ## Binario
 `cargo build --release` deja el ejecutable en `target/release/ts4140`
