@@ -1,0 +1,47 @@
+{
+  "bpm": 92.0,
+  "head_start": 0,
+  "head_len": 4,
+  "slots": [
+    {
+      "chord": {
+        "root": 9,
+        "quality": "Minor"
+      },
+      "beats": 4,
+      "style": "Arpegio"
+    },
+    {
+      "chord": {
+        "root": 5,
+        "quality": "Major"
+      },
+      "beats": 4,
+      "style": "Acorde"
+    },
+    {
+      "chord": {
+        "root": 0,
+        "quality": "Major"
+      },
+      "beats": 4,
+      "style": "Arpegio"
+    },
+    {
+      "chord": {
+        "root": 7,
+        "quality": "Major"
+      },
+      "beats": 4,
+      "style": "Acorde"
+    },
+    {
+      "chord": {
+        "root": 4,
+        "quality": "Minor"
+      },
+      "beats": 4,
+      "style": "Arpegio"
+    }
+  ]
+}

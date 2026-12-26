@@ -106,6 +106,9 @@ impl Session {
 
     pub fn dismiss_help(&mut self) {
         self.state.first_run = false;
+        // Darse por enterado también cuenta como cambio: así el primer arranque ya
+        // deja ts4140.json y la tarjeta no vuelve a salir la próxima vez.
+        self.dirty = true;
     }
 
     /// Guarda si hubo cambios. La vista lo llama cuando no hay ningún arrastre en curso.
