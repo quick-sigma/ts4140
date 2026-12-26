@@ -1,0 +1,12 @@
+pub mod app;
+pub mod audio;
+pub mod cli;
+pub mod engine;
+pub mod live;
+pub mod player;
+pub mod score;
+pub mod store;
+pub mod synth;
+pub mod theory;
+pub mod ui;
+pub mod wav;
