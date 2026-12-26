@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=TS-4140
+GenericName=Sintetizador y cintas de acordes
+Comment=Abre la última versión compilada del instrumento TS-4140
+Exec=__LAUNCHER__
+Icon=__ICON__
+Terminal=false
+Categories=AudioVideo;Audio;Music;Sequencer;
+Keywords=ts4140;sintetizador;synthesizer;sinth;música;musica;acordes;chords;cintas;tracker;
+StartupNotify=true
+StartupWMClass=ts4140

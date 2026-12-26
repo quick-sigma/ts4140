@@ -82,3 +82,23 @@ tarjeta de ayuda en la pestaña de cintas.
 - Límites: 32 acordes en la cinta (solo hay una cinta) y el bucle sin
   cruzar el final de la cinta.
 - Capturas en `capturas/`: 01–03 cintas de acordes, 04–05 sintetizador.
+
+## Acceso desde el menú de inicio
+La carpeta `acceso/` trae lo necesario para instalarlo en el menú de
+aplicaciones del usuario:
+
+    bash acceso/instalar-menu.sh
+
+Copia el lanzador `~/.local/bin/ts4140`, el icono (`ts4140.svg` + PNG 256) y
+la entrada `~/.local/share/applications/ts4140.desktop` («TS-4140»). El
+lanzador ejecuta `cargo build --release` (rápido si ya está al día) y abre
+`target/release/ts4140 app`: así **siempre se abre la última versión
+compilada**; si la compilación falla avisa con `notify-send` y deja el detalle
+en `~/.cache/ts4140-lanzador.log`. Si mueves la carpeta del proyecto,
+vuelve a ejecutar `instalar-menu.sh`.
+
+## Binario
+`cargo build --release` deja el ejecutable en `target/release/ts4140`
+(necesita X11 y ALSA/PipeWire en tiempo de ejecución; los `.so` de X11 se
+cargan con dlopen). En cada release de GitHub se adjunta
+`ts4140-linux-x86_64`.

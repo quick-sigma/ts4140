@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# TS-4140 · abre SIEMPRE la última versión compilada: recompila en release si hay cambios.
+set -u
+PROJ="__PROJ__"
+LOG="${XDG_CACHE_HOME:-$HOME/.cache}/ts4140-lanzador.log"
+# el menú de inicio no siempre trae ~/.cargo/bin en el PATH
+export PATH="$HOME/.cargo/bin:$PATH"
+cd "$PROJ" || {
+    command -v notify-send >/dev/null 2>&1 && notify-send "TS-4140" "No se encuentra la carpeta $PROJ"
+    echo "no existe $PROJ" >&2
+    exit 1
+}
+mkdir -p "$(dirname "$LOG")"
+if ! cargo build --release --quiet >>"$LOG" 2>&1; then
+    command -v notify-send >/dev/null 2>&1 && notify-send "TS-4140" "Falló la compilación; mira $LOG"
+    echo "falló la compilación; mira $LOG" >&2
+    exit 1
+fi
+exec "$PROJ/target/release/ts4140" app
