@@ -373,7 +373,8 @@ impl App {
         let mut lfo = orig.clone();
         card(ui, rect, PURPLE, "LFO", "vibración lenta", |ui| {
             let h = ui.available_height();
-            let graph_h = (h - 52.0).max(26.0);
+            // deja sitio para la fila de onda/destino, los dos mandos y sus asas
+            let graph_h = (h - 68.0).max(24.0);
             let (g, _) =
                 ui.allocate_exact_size(egui::vec2(ui.available_width(), graph_h), Sense::hover());
             paint_lfo_graph(ui.painter(), g, &lfo, PURPLE);
