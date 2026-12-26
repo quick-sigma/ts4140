@@ -31,6 +31,13 @@ const KB_LO: i32 = 48;
 const KB_HI: i32 = 71;
 const KB_WHITES: usize = 14;
 
+/// Medidas de la perilla (mando giratorio).
+const KNOB_D: f32 = 32.0;
+const KNOB_W: f32 = 46.0;
+const KNOB_TOP: f32 = 18.0;
+const KNOB_LABEL_H: f32 = 14.0;
+const KNOB_H: f32 = KNOB_TOP + KNOB_D + KNOB_LABEL_H;
+
 fn solfege(semi: i32) -> &'static str {
     match semi {
         0 => "Do",
@@ -46,6 +53,221 @@ fn solfege(semi: i32) -> &'static str {
 
 fn is_black(midi: i32) -> bool {
     matches!(midi % 12, 1 | 3 | 6 | 8 | 10)
+}
+
+fn short_name(name: &str, max: usize) -> String {
+    if name.chars().count() <= max {
+        name.to_string()
+    } else {
+        let mut s: String = name.chars().take(max.saturating_sub(1)).collect();
+        s.push('…');
+        s
+    }
+}
+
+fn format_value(v: f32, decimals: usize, integer: bool, unit: &str) -> String {
+    if integer {
+        format!("{:.0}{unit}", v.round())
+    } else {
+        format!("{:.*}{unit}", decimals, v)
+    }
+}
+
+fn parse_value(text: &str, lo: f32, hi: f32, integer: bool) -> Option<f32> {
+    let cleaned = text.trim().replace(',', ".");
+    let cleaned = cleaned.trim_end_matches(|c: char| c.is_alphabetic() || c == ' ' || c == '·');
+    let mut v: f32 = cleaned.parse().ok()?;
+    if !v.is_finite() {
+        return None;
+    }
+    if integer {
+        v = v.round();
+    }
+    Some(v.clamp(lo, hi))
+}
+
+fn knob_drag_value(v: f32, delta_y: f32, lo: f32, hi: f32, fine: bool, integer: bool) -> f32 {
+    let span = (hi - lo).max(1e-6);
+    let step = span / if fine { 900.0 } else { 140.0 };
+    let mut nv = v - delta_y * step;
+    if integer {
+        nv = nv.round();
+    }
+    nv.clamp(lo, hi)
+}
+
+/// Perilla reutilizable para todos los mandos del sintetizador:
+/// - arrastrar arriba/abajo cambia el valor (Shift = fino);
+/// - mientras se cambia, el valor sale encima de la perilla;
+/// - doble clic abre un campo para escribir el valor exacto (Enter aplica, Esc cancela).
+struct Knob<'a> {
+    value: &'a mut f32,
+    range: RangeInclusive<f32>,
+    label: &'a str,
+    unit: &'a str,
+    decimals: usize,
+    integer: bool,
+    color: Color32,
+    diameter: f32,
+}
+
+impl<'a> Knob<'a> {
+    fn new(value: &'a mut f32, range: RangeInclusive<f32>, label: &'a str, color: Color32) -> Self {
+        Self {
+            value,
+            range,
+            label,
+            unit: "",
+            decimals: 2,
+            integer: false,
+            color,
+            diameter: KNOB_D,
+        }
+    }
+
+    fn unit(mut self, unit: &'a str) -> Self {
+        self.unit = unit;
+        self
+    }
+
+    fn decimals(mut self, decimals: usize) -> Self {
+        self.decimals = decimals;
+        self
+    }
+
+    fn integer(mut self) -> Self {
+        self.integer = true;
+        self.decimals = 0;
+        self
+    }
+
+    fn show(self, ui: &mut egui::Ui) -> egui::Response {
+        let lo = *self.range.start();
+        let hi = *self.range.end();
+        let width = KNOB_W.max(self.diameter + 12.0);
+        let size = egui::vec2(width, self.diameter + KNOB_TOP + KNOB_LABEL_H);
+        let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        let id = resp.id;
+        let edit_key = id.with("edicion");
+        let focus_key = id.with("enfoque");
+
+        // --- doble clic: editar el valor escribiéndolo ---
+        let mut editing: Option<String> = ui.ctx().data(|d| d.get_temp::<String>(edit_key));
+        if editing.is_none() && resp.double_clicked() {
+            let ini = format_value(*self.value, self.decimals, self.integer, "");
+            ui.ctx().data_mut(|d| d.insert_temp(edit_key, ini.clone()));
+            ui.ctx().data_mut(|d| d.insert_temp(focus_key, true));
+            editing = Some(ini);
+        }
+        if let Some(mut text) = editing {
+            let top = Rect::from_center_size(
+                egui::pos2(rect.center().x, rect.top() + KNOB_TOP * 0.5),
+                egui::vec2(size.x - 2.0, KNOB_TOP - 1.0),
+            );
+            let te = ui.put(
+                top,
+                egui::TextEdit::singleline(&mut text)
+                    .font(FontId::proportional(11.0))
+                    .align(Align2::CENTER_CENTER),
+            );
+            let pending = ui
+                .ctx()
+                .data(|d| d.get_temp::<bool>(focus_key).unwrap_or(false));
+            let mut commit: Option<f32> = None;
+            let mut cancel = false;
+            if pending {
+                te.request_focus();
+                ui.ctx().data_mut(|d| d.insert_temp(focus_key, false));
+            } else if te.lost_focus() {
+                commit = parse_value(&text, lo, hi, self.integer);
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                commit = parse_value(&text, lo, hi, self.integer);
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                cancel = true;
+            }
+            if let Some(v) = commit {
+                *self.value = v;
+                cancel = true;
+            }
+            if cancel {
+                ui.ctx().data_mut(|d| {
+                    d.remove::<String>(edit_key);
+                    d.remove::<bool>(focus_key);
+                });
+            } else {
+                ui.ctx().data_mut(|d| d.insert_temp(edit_key, text));
+            }
+        }
+        let editing_now = ui.ctx().data(|d| d.get_temp::<String>(edit_key).is_some());
+
+        // --- arrastrar: cambiar valor ---
+        if !editing_now && resp.dragged() {
+            let fine = ui.input(|i| i.modifiers.shift);
+            let delta = resp.drag_delta();
+            *self.value = knob_drag_value(*self.value, delta.y, lo, hi, fine, self.integer);
+        }
+
+        // --- dibujo: valor (si se está cambiando), perilla, etiqueta ---
+        let p = ui.painter_at(rect);
+        let top = Rect::from_center_size(
+            egui::pos2(rect.center().x, rect.top() + KNOB_TOP * 0.5),
+            egui::vec2(size.x - 2.0, KNOB_TOP - 1.0),
+        );
+        if resp.dragged() && !editing_now {
+            p.rect_filled(top, CornerRadius::same(4), Color32::from_rgb(32, 36, 50));
+            p.text(
+                top.center(),
+                Align2::CENTER_CENTER,
+                format_value(*self.value, self.decimals, self.integer, self.unit),
+                FontId::proportional(10.5),
+                TEXT,
+            );
+        }
+        let c = egui::pos2(rect.center().x, rect.top() + KNOB_TOP + self.diameter * 0.5);
+        let r = self.diameter * 0.5;
+        p.circle_filled(c, r, Color32::from_rgb(15, 18, 26));
+        p.circle_stroke(c, r, Stroke::new(1.0, Color32::from_rgb(46, 52, 68)));
+        let t = ((*self.value - lo) / (hi - lo).max(1e-6)).clamp(0.0, 1.0);
+        let a0 = (-135.0f32).to_radians();
+        let sweep = 270.0f32.to_radians();
+        let ang = a0 + sweep * t;
+        let pt = |a: f32, rad: f32| egui::pos2(c.x + a.sin() * rad, c.y - a.cos() * rad);
+        let arc = |from: f32, to: f32, n: usize| -> Vec<Pos2> {
+            (0..=n)
+                .map(|k| pt(from + (to - from) * k as f32 / n as f32, r - 4.0))
+                .collect()
+        };
+        p.line(
+            arc(a0, a0 + sweep, 26),
+            Stroke::new(3.0, Color32::from_rgb(42, 48, 64)),
+        );
+        if t > 0.003 {
+            let segs = ((t * 26.0).ceil() as usize).clamp(2, 26);
+            p.line(arc(a0, ang, segs), Stroke::new(3.2, self.color));
+        }
+        p.line_segment(
+            [pt(ang, 4.0), pt(ang, r - 5.5)],
+            Stroke::new(2.2, self.color),
+        );
+        p.circle_filled(c, 2.8, self.color);
+        p.text(
+            egui::pos2(rect.center().x, rect.bottom()),
+            Align2::CENTER_BOTTOM,
+            self.label,
+            FontId::proportional(9.5),
+            MUTED,
+        );
+
+        let resp = resp.on_hover_cursor(egui::CursorIcon::ResizeVertical);
+        if editing_now {
+            return resp;
+        }
+        resp.on_hover_text(
+            "arrastra para cambiar · doble clic para escribir el valor (Shift = fino)",
+        )
+    }
 }
 
 /// Tarjeta estilo Vital: fondo oscuro, borde fino, punto de acento y título.
@@ -100,42 +322,6 @@ fn card<R>(
     body(&mut child)
 }
 
-/// Etiqueta + valor + deslizador corto (el "mando" del panel).
-fn mini_slider(
-    ui: &mut egui::Ui,
-    w: f32,
-    label: &str,
-    v: &mut f32,
-    range: RangeInclusive<f32>,
-    unit: &str,
-    decimals: usize,
-) {
-    ui.allocate_ui_with_layout(
-        egui::vec2(w, 34.0),
-        Layout::top_down(egui::Align::Min),
-        |ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(2.0, 1.0);
-            ui.spacing_mut().interact_size.y = 15.0;
-            ui.spacing_mut().slider_width = (w - 10.0).max(24.0);
-            ui.label(
-                egui::RichText::new(format!("{label} {:.*}{unit}", decimals, *v))
-                    .size(10.0)
-                    .color(MUTED),
-            );
-            ui.add(egui::Slider::new(v, range).show_value(false));
-        },
-    );
-}
-
-fn step_wave(current: &str, names: &[String], dir: i32) -> Option<String> {
-    if names.is_empty() {
-        return None;
-    }
-    let i = names.iter().position(|n| n == current).unwrap_or(0) as i32;
-    let n = names.len() as i32;
-    names.get((i + dir).rem_euclid(n) as usize).cloned()
-}
-
 fn step_lfo(current: &str, dir: i32) -> String {
     let i = LFO_WAVES.iter().position(|n| *n == current).unwrap_or(0) as i32;
     let n = LFO_WAVES.len() as i32;
@@ -148,8 +334,6 @@ impl App {
         let mut changed = false;
         let mut import_clicked: Option<usize> = None;
         let mut do_import: Option<(usize, String)> = None;
-        let snap = self.session.sound();
-        let wave_names: Vec<String> = snap.all_tables().into_iter().map(|t| t.name).collect();
 
         // --- barra superior: sonidos de partida y pista del WAV ---
         ui.add_space(4.0);
@@ -192,13 +376,13 @@ impl App {
         let left_w = (area.width() - right_w - gap).max(240.0);
         let left = Rect::from_min_size(area.min, egui::vec2(left_w, area.height()));
         let right = Rect::from_min_max(egui::pos2(left.right() + gap, area.top()), area.max);
-        let card_h = ((area.height() - 2.0 * gap) / 3.0).max(96.0);
+        let card_h = ((area.height() - 2.0 * gap) / 3.0).max(104.0);
         for ch in 0..3 {
             let rect = Rect::from_min_size(
                 egui::pos2(left.left(), left.top() + ch as f32 * (card_h + gap)),
                 egui::vec2(left_w, card_h),
             );
-            self.osc_card(ui, ch, rect, &wave_names, &mut import_clicked, &mut changed);
+            self.osc_card(ui, ch, rect, &mut import_clicked, &mut changed);
         }
         let env_h = ((area.height() - gap) * 0.55).max(150.0);
         let env_rect = Rect::from_min_size(right.min, egui::vec2(right.width(), env_h));
@@ -212,6 +396,7 @@ impl App {
         }
 
         if let Some(ch) = import_clicked {
+            self.wave_menu = None;
             self.import_layer = Some(ch);
             self.focus_channel = ch;
             self.browser_dir = files::browser_start();
@@ -227,12 +412,138 @@ impl App {
         }
     }
 
+    /// Selector de ondas en dos columnas: categorías | ondas con su nombre.
+    pub(super) fn wave_menu_popup(&mut self, ctx: &egui::Context) {
+        let Some((layer, cat, anchor)) = self.wave_menu else {
+            return;
+        };
+        if self.import_layer.is_some() {
+            self.wave_menu = None;
+            return;
+        }
+        let snap = self.session.sound();
+        let cats = snap.tables_by_category();
+        let cat_i = cat.min(cats.len() - 1);
+        let cur = snap
+            .patch
+            .layers
+            .get(layer)
+            .map(|l| l.wave.clone())
+            .unwrap_or_default();
+        let win = ctx.content_rect();
+        let size = egui::vec2(356.0, 180.0);
+        let mut pos = egui::pos2(anchor.x, anchor.y + 4.0);
+        if pos.y + size.y > win.bottom() - 4.0 {
+            pos.y = (anchor.y - size.y - 8.0).max(win.top() + 4.0);
+        }
+        pos.x = pos.x.clamp(
+            win.left() + 4.0,
+            (win.right() - size.x - 4.0).max(win.left() + 4.0),
+        );
+        let popup = Rect::from_min_size(pos, size);
+
+        let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        if ctx.input(|i| i.pointer.any_pressed()) {
+            if let Some(p) = ctx.pointer_latest_pos() {
+                if !popup.contains(p) {
+                    close = true;
+                }
+            }
+        }
+        let mut new_cat: Option<usize> = None;
+        let mut chosen: Option<sound::WaveTable> = None;
+
+        egui::Area::new(egui::Id::unique("selector_ondas"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos)
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(24, 27, 38))
+                    .stroke(Stroke::new(1.0, Color32::from_rgb(66, 74, 96)))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.set_min_size(size - egui::vec2(16.0, 16.0));
+                        ui.spacing_mut().item_spacing = egui::vec2(6.0, 2.0);
+                        ui.horizontal(|ui| {
+                            // columna 1: categorías
+                            ui.vertical(|ui| {
+                                ui.set_width(146.0);
+                                ui.label(egui::RichText::new("CATEGORÍA").size(9.0).color(MUTED));
+                                for (i, (title, _)) in cats.iter().enumerate() {
+                                    if ui
+                                        .selectable_label(
+                                            i == cat_i,
+                                            egui::RichText::new(*title).size(11.5).color(TEXT),
+                                        )
+                                        .clicked()
+                                    {
+                                        new_cat = Some(i);
+                                    }
+                                }
+                            });
+                            ui.separator();
+                            // columna 2: ondas de la categoría elegida, con su nombre
+                            ui.vertical(|ui| {
+                                ui.set_width(172.0);
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "ONDAS · {}",
+                                        cats[cat_i].0.to_uppercase()
+                                    ))
+                                    .size(9.0)
+                                    .color(MUTED),
+                                );
+                                if cats[cat_i].1.is_empty() {
+                                    ui.label(
+                                        egui::RichText::new(
+                                            "ninguna todavía: importa un .wav con «WAV…» o arrastrándolo",
+                                        )
+                                        .size(10.5)
+                                        .color(MUTED),
+                                    );
+                                }
+                                for t in &cats[cat_i].1 {
+                                    if ui
+                                        .selectable_label(
+                                            t.name == cur,
+                                            egui::RichText::new(&t.name).size(12.0).color(TEXT),
+                                        )
+                                        .clicked()
+                                    {
+                                        chosen = Some(t.clone());
+                                    }
+                                }
+                            });
+                        });
+                    });
+            });
+
+        if let Some(i) = new_cat {
+            self.wave_menu = Some((layer, i, anchor));
+        }
+        if let Some(t) = chosen {
+            let imported = t.name.starts_with("WAV · ");
+            let name = t.name.clone();
+            if let Some(l) = self.session.state.score.synth.layers.get_mut(layer) {
+                l.wave = name.clone();
+                l.import = if imported { t.origin } else { None };
+            }
+            self.focus_channel = layer;
+            self.session.state.status = format!("onda canal {}: {name}", CH_NAMES[layer]);
+            self.session.synth_changed();
+            close = true;
+        }
+        if close {
+            self.wave_menu = None;
+        }
+    }
+
     fn osc_card(
         &mut self,
         ui: &mut egui::Ui,
         ch: usize,
         rect: Rect,
-        wave_names: &[String],
         import_clicked: &mut Option<usize>,
         changed: &mut bool,
     ) {
@@ -240,12 +551,14 @@ impl App {
         let mut layer = orig.clone();
         let snap = self.session.sound();
         let table = snap.find_table(&layer.wave).map(|t| t.data);
+        let cat = snap.category_index(&layer.wave);
         let subtitle = if self.focus_channel == ch {
             "destino WAV"
         } else {
             ""
         };
         let color = CH_COLORS[ch];
+        let mut open_anchor: Option<Pos2> = None;
         card(
             ui,
             rect,
@@ -256,55 +569,61 @@ impl App {
                 let inner_h = ui.available_height();
                 ui.spacing_mut().item_spacing = egui::vec2(6.0, 2.0);
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(4.0, 2.0);
-                    // columna izquierda: onda, nivel, octava, WAV
+                    ui.spacing_mut().item_spacing = egui::vec2(5.0, 2.0);
+                    // columna izquierda: selector de onda (por categorías), nivel, octava, WAV
                     ui.allocate_ui_with_layout(
-                        egui::vec2(138.0, inner_h),
+                        egui::vec2(140.0, inner_h),
                         Layout::top_down(egui::Align::Min),
                         |ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.spacing_mut().interact_size.y = 17.0;
+                            let btn = ui.add_sized(
+                                [128.0, 20.0],
+                                egui::Button::new(
+                                    egui::RichText::new(format!(
+                                        "{}  ···",
+                                        short_name(&layer.wave, 15)
+                                    ))
+                                    .size(12.0)
+                                    .color(TEXT),
+                                )
+                                .fill(Color32::from_rgb(30, 34, 46)),
+                            );
+                            let btn_rect = btn.rect;
+                            if btn
+                                .on_hover_text("cambiar de onda: categorías y ondas con nombre")
+                                .clicked()
+                            {
+                                open_anchor = Some(btn_rect.left_bottom());
+                            }
                             ui.horizontal(|ui| {
-                                if ui.small_button("<").clicked() {
-                                    if let Some(n) = step_wave(&layer.wave, wave_names, -1) {
-                                        layer.wave = n;
-                                        layer.import = None;
+                                ui.spacing_mut().item_spacing = egui::vec2(4.0, 2.0);
+                                Knob::new(&mut layer.level, 0.0..=1.0, "nivel", color).show(ui);
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 4.0;
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 2.0;
+                                        ui.label(egui::RichText::new("oct").size(9.5).color(MUTED));
+                                        if ui.small_button("-").clicked() {
+                                            layer.octave = (layer.octave - 1).clamp(-2, 2);
+                                        }
+                                        ui.label(
+                                            egui::RichText::new(format!("{:+.0}", layer.octave))
+                                                .size(11.5)
+                                                .color(TEXT),
+                                        );
+                                        if ui.small_button("+").clicked() {
+                                            layer.octave = (layer.octave + 1).clamp(-2, 2);
+                                        }
+                                    });
+                                    if ui
+                                        .small_button("WAV…")
+                                        .on_hover_text("cargar un WAV en este canal")
+                                        .clicked()
+                                    {
+                                        *import_clicked = Some(ch);
                                     }
-                                }
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(&layer.wave).size(13.0).color(TEXT),
-                                    )
-                                    .truncate(),
-                                );
-                                if ui.small_button(">").clicked() {
-                                    if let Some(n) = step_wave(&layer.wave, wave_names, 1) {
-                                        layer.wave = n;
-                                        layer.import = None;
-                                    }
-                                }
-                            });
-                            mini_slider(ui, 130.0, "nivel", &mut layer.level, 0.0..=1.0, "", 2);
-                            ui.horizontal(|ui| {
-                                ui.label(egui::RichText::new("octava").size(10.0).color(MUTED));
-                                if ui.small_button("-").clicked() {
-                                    layer.octave = (layer.octave - 1).clamp(-2, 2);
-                                }
-                                ui.label(
-                                    egui::RichText::new(format!("{:+.0}", layer.octave))
-                                        .size(12.0)
-                                        .color(TEXT),
-                                );
-                                if ui.small_button("+").clicked() {
-                                    layer.octave = (layer.octave + 1).clamp(-2, 2);
-                                }
-                                if ui
-                                    .small_button("WAV…")
-                                    .on_hover_text("cargar un WAV en este canal")
-                                    .clicked()
-                                {
-                                    *import_clicked = Some(ch);
-                                }
+                                });
                             });
                         },
                     );
@@ -315,27 +634,36 @@ impl App {
                         ui.allocate_exact_size(egui::vec2(wave_w, wave_h), Sense::hover());
                     paint_osc_wave(ui.painter(), wrect, table.as_deref().map(|v| &v[..]), color);
                     ui.add_space(2.0);
-                    // columna derecha: unísono
+                    // columna derecha: unísono (3 perillas)
                     ui.allocate_ui_with_layout(
                         egui::vec2(140.0, inner_h),
                         Layout::top_down(egui::Align::Min),
                         |ui| {
-                            ui.spacing_mut().item_spacing.y = 1.0;
-                            ui.spacing_mut().interact_size.y = 16.0;
-                            ui.spacing_mut().slider_width = 56.0;
+                            ui.spacing_mut().item_spacing = egui::vec2(1.0, 1.0);
+                            ui.spacing_mut().interact_size.y = 15.0;
                             ui.label(egui::RichText::new("UNÍSONO").size(9.5).color(MUTED));
-                            ui.add(
-                                egui::Slider::new(&mut layer.voices, 1..=8)
-                                    .text("voces")
-                                    .integer(),
-                            );
-                            ui.add(egui::Slider::new(&mut layer.detune, 0.0..=60.0).text("desaf."));
-                            ui.add(egui::Slider::new(&mut layer.spread, 0.0..=1.0).text("apert."));
+                            let mut voces = layer.voices as f32;
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 1.0;
+                                Knob::new(&mut voces, 1.0..=8.0, "voces", color)
+                                    .integer()
+                                    .show(ui);
+                                Knob::new(&mut layer.detune, 0.0..=60.0, "desaf.", color)
+                                    .decimals(0)
+                                    .unit(" c")
+                                    .show(ui);
+                                Knob::new(&mut layer.spread, 0.0..=1.0, "apert.", color).show(ui);
+                            });
+                            layer.voices = voces.round().clamp(1.0, 8.0) as u32;
                         },
                     );
                 });
             },
         );
+        if let Some(pos) = open_anchor {
+            self.wave_menu = Some((ch, cat, pos));
+            self.focus_channel = ch;
+        }
         if layer != orig {
             self.session.state.score.synth.layers[ch] = layer;
             self.focus_channel = ch;
@@ -348,18 +676,27 @@ impl App {
         let mut env = orig;
         card(ui, rect, TEAL, "Envolvente", "ADSR", |ui| {
             let h = ui.available_height();
-            let graph_h = (h - 46.0).max(28.0);
+            let graph_h = (h - KNOB_H - 6.0).max(24.0);
             let (g, _) =
                 ui.allocate_exact_size(egui::vec2(ui.available_width(), graph_h), Sense::hover());
             paint_env_graph(ui.painter(), g, &env, TEAL);
-            ui.add_space(4.0);
+            ui.add_space(2.0);
+            let avail = ui.available_width();
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let cw = ((ui.available_width() - 18.0) / 4.0).max(42.0);
-                mini_slider(ui, cw, "ataque", &mut env.attack, 0.001..=1.5, "s", 2);
-                mini_slider(ui, cw, "caída", &mut env.decay, 0.005..=1.5, "s", 2);
-                mini_slider(ui, cw, "sostén", &mut env.sustain, 0.0..=1.0, "", 2);
-                mini_slider(ui, cw, "cola", &mut env.release, 0.01..=2.0, "s", 2);
+                ui.spacing_mut().item_spacing.x = ((avail - 4.0 * KNOB_W) / 3.0).clamp(4.0, 40.0);
+                Knob::new(&mut env.attack, 0.001..=1.5, "ataque", TEAL)
+                    .unit("s")
+                    .decimals(2)
+                    .show(ui);
+                Knob::new(&mut env.decay, 0.005..=1.5, "caída", TEAL)
+                    .unit("s")
+                    .decimals(2)
+                    .show(ui);
+                Knob::new(&mut env.sustain, 0.0..=1.0, "sostén", TEAL).show(ui);
+                Knob::new(&mut env.release, 0.01..=2.0, "cola", TEAL)
+                    .unit("s")
+                    .decimals(2)
+                    .show(ui);
             });
         });
         if env != orig {
@@ -373,12 +710,12 @@ impl App {
         let mut lfo = orig.clone();
         card(ui, rect, PURPLE, "LFO", "vibración lenta", |ui| {
             let h = ui.available_height();
-            // deja sitio para la fila de onda/destino, los dos mandos y sus asas
-            let graph_h = (h - 68.0).max(24.0);
+            // deja sitio para la fila de onda/destino y las dos perillas
+            let graph_h = (h - KNOB_H - 28.0).max(22.0);
             let (g, _) =
                 ui.allocate_exact_size(egui::vec2(ui.available_width(), graph_h), Sense::hover());
             paint_lfo_graph(ui.painter(), g, &lfo, PURPLE);
-            ui.add_space(4.0);
+            ui.add_space(2.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(5.0, 2.0);
                 ui.spacing_mut().interact_size.y = 16.0;
@@ -406,11 +743,14 @@ impl App {
                     }
                 });
             });
+            let avail = ui.available_width();
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let cw = ((ui.available_width() - 10.0) / 2.0).max(60.0);
-                mini_slider(ui, cw, "velocidad", &mut lfo.rate, 0.05..=20.0, " Hz", 1);
-                mini_slider(ui, cw, "profundidad", &mut lfo.depth, 0.0..=1.0, "", 2);
+                ui.spacing_mut().item_spacing.x = ((avail - 2.0 * KNOB_W) / 3.0).clamp(8.0, 64.0);
+                Knob::new(&mut lfo.rate, 0.05..=20.0, "velocidad", PURPLE)
+                    .unit(" Hz")
+                    .decimals(1)
+                    .show(ui);
+                Knob::new(&mut lfo.depth, 0.0..=1.0, "profundidad", PURPLE).show(ui);
             });
         });
         if lfo != orig {
@@ -838,15 +1178,51 @@ mod tests {
     }
 
     #[test]
-    fn los_selectores_de_onda_dan_la_vuelta() {
-        let names: Vec<String> = vec!["seno".into(), "sierra".into(), "vidrio".into()];
-        assert_eq!(step_wave("seno", &names, -1).as_deref(), Some("vidrio"));
-        assert_eq!(step_wave("seno", &names, 1).as_deref(), Some("sierra"));
-        assert_eq!(step_wave("no-existe", &names, 1).as_deref(), Some("sierra"));
-        assert_eq!(step_wave("x", &[], 1), None);
+    fn el_selector_de_lfo_da_la_vuelta() {
         assert_eq!(step_lfo("seno", -1), "cuadrada");
         assert_eq!(step_lfo("cuadrada", 1), "seno");
         assert_eq!(step_lfo("seno", 1), "triángulo");
+    }
+
+    #[test]
+    fn las_perillas_formatean_leen_y_limitan_valores() {
+        assert_eq!(format_value(0.25, 2, false, ""), "0.25");
+        assert_eq!(format_value(0.25, 2, false, "s"), "0.25s");
+        assert_eq!(format_value(3.6, 0, true, ""), "4");
+        assert_eq!(format_value(4.5, 1, false, " Hz"), "4.5 Hz");
+        assert_eq!(parse_value("0,75", 0.0, 1.0, false), Some(0.75));
+        assert_eq!(parse_value(" 0.25 s ", 0.0, 1.0, false), Some(0.25));
+        assert_eq!(parse_value("60 c", 0.0, 100.0, false), Some(60.0));
+        assert_eq!(parse_value("4.5 Hz", 0.0, 20.0, false), Some(4.5));
+        assert_eq!(parse_value("-3", 1.0, 8.0, true), Some(1.0));
+        assert_eq!(parse_value("7.6", 1.0, 8.0, true), Some(8.0));
+        assert_eq!(parse_value("0.001", 0.001, 1.5, false), Some(0.001));
+        assert_eq!(parse_value("abc", 0.0, 1.0, false), None);
+        assert_eq!(parse_value("", 0.0, 1.0, false), None);
+        assert_eq!(parse_value("1,2,3", 0.0, 5.0, false), None);
+    }
+
+    #[test]
+    fn arrastrar_hacia_arriba_sube_y_shift_es_fino() {
+        let a = knob_drag_value(0.5, -14.0, 0.0, 1.0, false, false);
+        assert!((a - 0.6).abs() < 1e-4, "{a}");
+        let b = knob_drag_value(0.5, -14.0, 0.0, 1.0, true, false);
+        assert!(b > 0.5 && (b - 0.5) < 0.02, "{b}");
+        assert_eq!(knob_drag_value(0.0, 500.0, 0.0, 1.0, false, false), 0.0);
+        assert_eq!(knob_drag_value(1.0, -500.0, 0.0, 1.0, false, false), 1.0);
+        let ent = knob_drag_value(4.0, -14.0, 1.0, 8.0, false, true);
+        assert!(ent >= 4.0 && ent.fract() == 0.0 && ent <= 8.0, "{ent}");
+        let ent_lo = knob_drag_value(1.0, 500.0, 1.0, 8.0, false, true);
+        assert_eq!(ent_lo, 1.0);
+    }
+
+    #[test]
+    fn los_nombres_largos_se_acortan_en_el_boton_de_onda() {
+        assert_eq!(short_name("sierra", 15), "sierra");
+        assert_eq!(short_name("triángulo", 15), "triángulo");
+        let s = short_name("WAV · cuadrado_bajo.wav", 15);
+        assert_eq!(s.chars().count(), 15);
+        assert!(s.ends_with('…'));
     }
 
     #[test]

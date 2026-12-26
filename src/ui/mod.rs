@@ -72,6 +72,8 @@ pub struct App {
     pub(super) held_note: Option<i32>,
     pub(super) import_layer: Option<usize>,
     pub(super) browser_dir: PathBuf,
+    /// Selector de ondas abierto: (canal, categoría, posición de anclaje).
+    pub(super) wave_menu: Option<(usize, usize, egui::Pos2)>,
 }
 
 impl App {
@@ -102,6 +104,7 @@ impl App {
             held_note: None,
             import_layer: None,
             browser_dir: files::browser_start(),
+            wave_menu: None,
         }
     }
 
@@ -329,6 +332,7 @@ impl eframe::App for App {
                         if let Some(m) = self.held_note.take() {
                             self.session.key_up(m);
                         }
+                        self.wave_menu = None;
                         self.tab = tab;
                     }
                 }
@@ -624,6 +628,11 @@ impl eframe::App for App {
                 self.onboarding(ui);
             }
         });
+
+        // selector de ondas (dos columnas: categorías | ondas) por encima de todo
+        if self.tab == Tab::Synth {
+            self.wave_menu_popup(&ctx);
+        }
 
         // fantasma de la ficha que viaja de la biblioteca a la cinta
         if let Some(DragKind::Bank { chord }) = self.drag {

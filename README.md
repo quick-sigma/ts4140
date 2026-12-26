@@ -4,13 +4,15 @@ Dos pestañas en el mismo instrumento, con «feeling» de VST y teclado siempre
 pegado abajo en la pestaña del sintetizador:
 
 1. **Sintetizador**: diseño en tarjetas oscuras (estilo Vital) con tres
-   canales A/B/C a la izquierda (onda con selector y vista grande, nivel,
-   octava, unísono de 1–8 voces con desafinado y apertura, y carga de WAV),
-   y una columna derecha con **Envolvente ADSR** (gráfica + ataque, caída,
-   sostén, cola) y **LFO** (forma, velocidad en Hz, profundidad y destino:
-   afinación ±100 cents o volumen / trémolo). Abajo, fijo: pista, estado y
-   teclado de prueba de dos octavas (Do3–Si4). Si la cinta está sonando,
-   cualquier cambio se oye en caliente.
+   canales A/B/C a la izquierda (selector de onda en dos columnas por
+   categorías y vista grande, nivel, octava, unísono de 1–8 voces con
+   desafinado y apertura, y carga de WAV), y una columna derecha con
+   **Envolvente ADSR** (gráfica + ataque, caída, sostén, cola) y **LFO**
+   (forma, velocidad en Hz, profundidad y destino: afinación ±100 cents o
+   volumen / trémolo). Todos los mandos son **perillas** (se arrastran y
+   muestran su valor encima; doble clic para escribir el valor). Abajo,
+   fijo: pista, estado y teclado de prueba de dos octavas (Do3–Si4). Si la
+   cinta está sonando, cualquier cambio se oye en caliente.
 2. **Cintas de acordes**: arrastra acordes (Am, F, C, G...) a una cinta, marca
    con el corchete de arriba qué trozo se repite en bucle y pulsa el botón
    redondo. Cada acorde suena entero, en arpegio o en una sola nota; la fila
@@ -29,12 +31,22 @@ tarjeta de ayuda en la pestaña de cintas.
 ## Pestaña 1 · Sintetizador
 - **Sonido de partida**: `inicial`, `gigante`, `cristal`, `bajo`.
 - **Canales A/B/C** (se mezclan siempre), tarjetas apiladas a la izquierda:
-  - `<` `>` cambia la onda entre las 8 de ejemplo (`seno`, `triángulo`,
-    `sierra`, `cuadrada`, `pulso 25%`, `órgano`, `vidrio`, `voz`) y las
-    importadas de WAV; el panel central dibuja la forma de onda.
-  - `nivel` (0–1), `octava` (-2…+2).
+  - El botón de la onda abre un **selector en dos columnas**: a la izquierda
+    las categorías y a la derecha las ondas de la categoría elegida con su
+    nombre. Clic en una onda la aplica; clic fuera o `Esc` cierra.
+    - **Ondas base**: `seno`, `triángulo`, `sierra`, `cuadrada`, `pulso 25%`.
+    - **Ondas compuestas**: `órgano`, `vidrio`, `voz`.
+    - **Wavetables inventados**: `cuerda`, `brillo`, `campana`, `coral`,
+      `viento`.
+    - **Tus WAV**: las tablas importadas de archivo.
+  - `nivel` (0–1), `oct` (-2…+2, botones `-` y `+`).
   - `UNÍSONO`: `voces` (1–8), `desaf.` (desafinado hasta 60 cents repartido
     entre las voces) y `apert.` (apertura: atenúa las voces más desafinadas).
+- **Perillas** (`struct Knob` compartida por todos los mandos): arrastra
+  arriba/abajo para cambiar (con `Shift`, más fino); mientras cambias, el
+  valor sale encima de la perilla con su unidad; **doble clic** abre un campo
+  para escribir el valor exacto (`Enter` aplica, `Esc` cancela; también se
+  aplica al hacer clic fuera).
 - **Envolvente** (tarjeta derecha arriba): gráfica ADSR con nodos y cuatro
   mandos: `ataque` (0.001–1.5 s), `caída` (0.005–1.5 s), `sostén` (0–1),
   `cola` / liberación (0.01–2 s). Se aplica a las notas de la cinta y al
@@ -81,7 +93,9 @@ tarjeta de ayuda en la pestaña de cintas.
   (`pluck`), eco de 3 semicorcheas; mono 48 kHz; WAV PCM16.
 - Límites: 32 acordes en la cinta (solo hay una cinta) y el bucle sin
   cruzar el final de la cinta.
-- Capturas en `capturas/`: 01–03 cintas de acordes, 04–05 sintetizador.
+- Capturas en `capturas/`: 01–03 cintas de acordes, 04–05 sintetizador
+  (parado / sonando), 06 selector de ondas por categorías, 07 perilla
+  mostrando el valor, 08 perilla escribiendo el valor con doble clic.
 
 ## Acceso desde el menú de inicio
 La carpeta `acceso/` trae lo necesario para instalarlo en el menú de

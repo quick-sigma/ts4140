@@ -15,6 +15,8 @@ pub const LAYERS: usize = 3;
 pub struct WaveTable {
     pub name: String,
     pub data: Arc<Vec<f32>>,
+    /// Ruta del WAV del que salió, si vino de archivo.
+    pub origin: Option<String>,
 }
 
 impl WaveTable {
@@ -22,7 +24,13 @@ impl WaveTable {
         WaveTable {
             name: name.into(),
             data: Arc::new(data),
+            origin: None,
         }
+    }
+
+    pub fn with_origin(mut self, origin: Option<String>) -> Self {
+        self.origin = origin;
+        self
     }
 
     /// Muestra de la onda en una fase (cualquier número real; solo importa la parte fraccionaria).
@@ -160,6 +168,59 @@ pub fn builtin_waves() -> Vec<WaveTable> {
                     })
                     .collect::<Vec<_>>(),
             );
+            // --- wavetables inventados ---
+            // cuerda: armónicos con peine (como una cuerda pulsada)
+            let cuerda = harmonics(
+                &(1..=28u32)
+                    .map(|k| {
+                        let w = (1.0 / k as f32) * (0.5 + 0.5 * (k as f32 * 0.9).cos()).max(0.0);
+                        (k, w, 0.0)
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            // brillo: agudos fuertes y fases repartidas
+            let brillo = harmonics(
+                &(1..=40u32)
+                    .map(|k| {
+                        let w = (1.0 / (k as f32).powf(0.65))
+                            * (0.4 + 0.6 * (k as f32 * 1.7).sin().abs());
+                        (k, w, k as f32 * 0.05)
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            // campana: parciales salteados y fases raras
+            let campana = harmonics(&[
+                (1, 1.0, 0.0),
+                (2, 0.35, 0.2),
+                (4, 0.55, 0.4),
+                (5, 0.3, 0.1),
+                (8, 0.22, 0.5),
+                (11, 0.16, 0.3),
+                (13, 0.1, 0.7),
+            ]);
+            // coral: dos formantes (armónicos 3 y 8 reforzados)
+            let coral = harmonics(
+                &(1..=24u32)
+                    .map(|k| {
+                        let kf = k as f32;
+                        let w = (1.0 / kf.powf(0.85))
+                            * (0.25
+                                + (-((kf - 3.0) / 1.4).powi(2)).exp()
+                                + 0.7 * (-((kf - 8.0) / 1.8).powi(2)).exp());
+                        (k, w, kf * 0.07)
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            // viento: 32 armónicos con amplitudes y fases pseudoaleatorias
+            let viento = harmonics(
+                &(1..=32u32)
+                    .map(|k| {
+                        let kf = k as f32;
+                        let w = (1.0 / kf.powf(1.1)) * (0.5 + 0.5 * (kf * 2.3).cos());
+                        (k, w.abs(), (kf * 0.618_034).fract())
+                    })
+                    .collect::<Vec<_>>(),
+            );
             vec![
                 WaveTable::new("seno", sine),
                 WaveTable::new("triángulo", triangle),
@@ -169,10 +230,29 @@ pub fn builtin_waves() -> Vec<WaveTable> {
                 WaveTable::new("órgano", organ),
                 WaveTable::new("vidrio", glass),
                 WaveTable::new("voz", voice),
+                WaveTable::new("cuerda", cuerda),
+                WaveTable::new("brillo", brillo),
+                WaveTable::new("campana", campana),
+                WaveTable::new("coral", coral),
+                WaveTable::new("viento", viento),
             ]
         })
         .clone()
 }
+
+/// Categorías de ondas de ejemplo. La cuarta («Tus WAV») son las importadas.
+pub const CATEGORIAS: [(&str, &[&str]); 3] = [
+    (
+        "Ondas base",
+        &["seno", "triángulo", "sierra", "cuadrada", "pulso 25%"],
+    ),
+    ("Ondas compuestas", &["órgano", "vidrio", "voz"]),
+    (
+        "Wavetables inventados",
+        &["cuerda", "brillo", "campana", "coral", "viento"],
+    ),
+];
+pub const CATEGORIA_TUS_WAV: &str = "Tus WAV";
 
 /// Nombre con el que se guarda una tabla importada de un WAV.
 pub fn wave_name_for_path(path: &str) -> String {
@@ -425,11 +505,44 @@ impl Sound {
         builtin_waves().into_iter().find(|t| t.name == name)
     }
 
-    /// Todas las ondas disponibles: las 8 de ejemplo y las importadas.
+    /// Todas las ondas disponibles: las 13 de ejemplo y las importadas.
     pub fn all_tables(&self) -> Vec<WaveTable> {
         let mut all = builtin_waves();
         all.extend(self.extra.iter().cloned());
         all
+    }
+
+    /// Categorías para el selector: tres de ejemplo y «Tus WAV» al final.
+    pub fn tables_by_category(&self) -> Vec<(&'static str, Vec<WaveTable>)> {
+        let builtins = builtin_waves();
+        let mut out: Vec<(&'static str, Vec<WaveTable>)> = CATEGORIAS
+            .iter()
+            .map(|(title, names)| {
+                (
+                    *title,
+                    names
+                        .iter()
+                        .filter_map(|n| builtins.iter().find(|t| t.name == *n).cloned())
+                        .collect(),
+                )
+            })
+            .collect();
+        out.push((CATEGORIA_TUS_WAV, self.extra.clone()));
+        out
+    }
+
+    /// Categoría en la que cae una onda (0..3 para las de ejemplo; 3 = Tus WAV).
+    pub fn category_index(&self, wave: &str) -> usize {
+        for (i, (_, names)) in CATEGORIAS.iter().enumerate() {
+            if names.contains(&wave) {
+                return i;
+            }
+        }
+        if self.extra.iter().any(|t| t.name == wave) {
+            3
+        } else {
+            0
+        }
     }
 
     pub fn add_table(&mut self, table: WaveTable) {
@@ -512,9 +625,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hay_ocho_ondas_de_ejemplo_utiles() {
+    fn hay_trece_ondas_de_ejemplo_en_tres_categorias() {
         let w = builtin_waves();
-        assert_eq!(w.len(), 8);
+        assert_eq!(w.len(), 13);
         let names: Vec<&str> = w.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(
             names,
@@ -526,7 +639,12 @@ mod tests {
                 "pulso 25%",
                 "órgano",
                 "vidrio",
-                "voz"
+                "voz",
+                "cuerda",
+                "brillo",
+                "campana",
+                "coral",
+                "viento"
             ]
         );
         for t in &w {
@@ -536,7 +654,44 @@ mod tests {
             assert!(t.data.iter().any(|&x| x > 0.15), "{}", t.name);
             assert!(t.data.iter().any(|&x| x < -0.15), "{}", t.name);
             assert!(t.data.iter().all(|x| x.is_finite()), "{}", t.name);
+            assert!(t.origin.is_none());
         }
+        // las categorías cubren todas las ondas de ejemplo, sin repetir
+        let mut vistos: Vec<&str> = Vec::new();
+        for (_, list) in CATEGORIAS {
+            for n in list {
+                assert!(names.contains(n), "categoría con onda desconocida: {n}");
+                assert!(!vistos.contains(n), "onda repetida en categorías: {n}");
+                vistos.push(n);
+            }
+        }
+        assert_eq!(vistos.len(), w.len());
+        assert_eq!(CATEGORIAS[0].0, "Ondas base");
+        assert_eq!(CATEGORIAS[1].0, "Ondas compuestas");
+        assert_eq!(CATEGORIAS[2].0, "Wavetables inventados");
+        assert_eq!(CATEGORIAS[2].1.len(), 5);
+    }
+
+    #[test]
+    fn las_categorias_de_un_sonido_traen_tus_wav_aparte() {
+        let mut s = Sound::default();
+        let cats = s.tables_by_category();
+        assert_eq!(cats.len(), 4);
+        assert_eq!(cats[0].0, "Ondas base");
+        assert_eq!(cats[0].1.len(), 5);
+        assert_eq!(cats[1].1.len(), 3);
+        assert_eq!(cats[2].1.len(), 5);
+        assert!(cats[3].1.is_empty());
+        assert_eq!(cats[3].0, "Tus WAV");
+        s.add_table(WaveTable::new("WAV · x.wav", vec![0.5; TABLE_LEN]));
+        let cats = s.tables_by_category();
+        assert_eq!(cats[3].1.len(), 1);
+        assert_eq!(cats[3].1[0].name, "WAV · x.wav");
+        assert_eq!(s.category_index("seno"), 0);
+        assert_eq!(s.category_index("vidrio"), 1);
+        assert_eq!(s.category_index("campana"), 2);
+        assert_eq!(s.category_index("WAV · x.wav"), 3);
+        assert_eq!(s.category_index("desconocida"), 0);
     }
 
     #[test]
@@ -590,9 +745,9 @@ mod tests {
         let t = s.find_table("WAV · x.wav").unwrap();
         assert!((t.at(0.3) - 0.5).abs() < 1e-6);
         assert!(s.find_table("nada").is_none());
-        assert_eq!(s.all_tables().len(), 9);
+        assert_eq!(s.all_tables().len(), 14);
         s.add_table(WaveTable::new("WAV · x.wav", vec![0.25; TABLE_LEN]));
-        assert_eq!(s.all_tables().len(), 9);
+        assert_eq!(s.all_tables().len(), 14);
         assert_eq!(s.find_table("WAV · x.wav").unwrap().at(0.3), 0.25);
     }
 

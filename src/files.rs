@@ -33,7 +33,7 @@ pub fn wav_table(path: &str) -> Result<(String, Vec<f32>), String> {
 /// Igual que `wav_table` pero ya empaquetada como `WaveTable`.
 pub fn load_table(path: &str) -> Result<WaveTable, String> {
     let (name, data) = wav_table(path)?;
-    Ok(WaveTable::new(name, data))
+    Ok(WaveTable::new(name, data).with_origin(Some(path.to_string())))
 }
 
 /// Carpeta por defecto del navegador: `assets/ondas` si existe, si no la carpeta actual.
