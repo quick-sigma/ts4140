@@ -174,31 +174,89 @@ impl Session {
         self.theory.catalog(self.state.mood)
     }
 
-    /// Acorde de referencia para "combina con": el que suena bajo el cabezal si está
-    /// reproduciendo; si no, el último del bucle. `loop_step` es el paso dentro del bucle.
-    pub fn reference_chord(&self, loop_step: u32) -> Option<Chord> {
+    /// Acordes anteriores que llevan al acorde siguiente: si suena, desde el
+    /// inicio del bucle hasta el acorde que está sonando; si está parada, todos
+    /// los del bucle (el último es la referencia).
+    pub fn next_context(&self, loop_step: u32) -> Vec<Chord> {
         let (hs, hl) = engine::head_range(&self.state.score);
         if hl == 0 {
-            return None;
+            return Vec::new();
         }
         if self.playing() {
             let mut acc = 0u32;
             for k in 0..hl {
-                let sp = self.state.score.slots[hs + k].span();
+                let s = &self.state.score.slots[hs + k];
+                let sp = s.span();
                 if loop_step >= acc && loop_step < acc + sp {
-                    return Some(self.state.score.slots[hs + k].chord);
+                    return (0..=k)
+                        .map(|j| self.state.score.slots[hs + j].chord)
+                        .collect();
                 }
                 acc += sp;
             }
         }
-        Some(self.state.score.slots[hs + hl - 1].chord)
+        self.state.score.slots[hs..hs + hl]
+            .iter()
+            .map(|s| s.chord)
+            .collect()
     }
 
-    pub fn suggestions(&self, loop_step: u32) -> Vec<Suggestion> {
-        match self.reference_chord(loop_step) {
-            Some(c) => self.theory.suggestions(c),
-            None => Vec::new(),
+    /// Tonalidad estimada del contexto (para mostrar en la fila «Siguiente»).
+    pub fn next_key_label(&self, context: &[Chord]) -> Option<String> {
+        self.theory.key_label(context)
+    }
+
+    pub fn next_suggestions(&self, loop_step: u32) -> Vec<Suggestion> {
+        let ctx = self.next_context(loop_step);
+        if ctx.is_empty() {
+            Vec::new()
+        } else {
+            self.theory.next_suggestions(&ctx)
         }
+    }
+
+    /// (último, primero) del bucle: extremos que hay que cerrar. Hace falta al
+    /// menos dos acordes en el bucle para que exista un cierre.
+    pub fn closing_endpoints(&self) -> Option<(Chord, Chord)> {
+        let (hs, hl) = engine::head_range(&self.state.score);
+        if hl < 2 {
+            return None;
+        }
+        Some((
+            self.state.score.slots[hs + hl - 1].chord,
+            self.state.score.slots[hs].chord,
+        ))
+    }
+
+    /// Acordes de cierre para ir del último del bucle al primero.
+    pub fn closing_suggestions(&self) -> Vec<Suggestion> {
+        let (hs, hl) = engine::head_range(&self.state.score);
+        if hl < 2 {
+            return Vec::new();
+        }
+        let ctx: Vec<Chord> = self.state.score.slots[hs..hs + hl]
+            .iter()
+            .map(|s| s.chord)
+            .collect();
+        self.theory.closing_suggestions(&ctx)
+    }
+
+    /// Inserta un acorde de cierre al final del bucle (queda dentro del bucle).
+    /// Sin al menos dos acordes en el bucle no hay cierre: se añade al final.
+    pub fn add_closing(&mut self, chord: Chord) -> bool {
+        let (hs, hl) = engine::head_range(&self.state.score);
+        if hl < 2 {
+            return self.add_chord(chord);
+        }
+        let end = hs + hl;
+        if end >= self.state.score.slots.len() {
+            // el bucle llega al final de la cinta: añadir al final ya lo incluye
+            return self.add_chord(chord);
+        }
+        if !self.insert_chord(chord, end) {
+            return false;
+        }
+        self.set_head(hs, hl + 1)
     }
 }
 
@@ -271,7 +329,7 @@ mod tests {
     impl TheoryGuide for StubTheory {
         fn suggestions(&self, c: Chord) -> Vec<Suggestion> {
             vec![Suggestion {
-                label: "stub",
+                label: "stub".to_string(),
                 chord: Chord::new((c.root + 7) % 12, Quality::Major),
             }]
         }
@@ -358,17 +416,65 @@ mod tests {
         assert!(s.playing());
         s.toggle_play();
         assert!(!s.playing());
-        // Parado: la referencia es el último acorde del bucle (G, bucle 0..4 de 5).
-        assert_eq!(s.reference_chord(0).unwrap().name(), "G");
-        let sug = s.suggestions(0);
+        // Parado: el contexto son todos los acordes del bucle (0..4 de 5) y el último es G.
+        let ctx: Vec<String> = s.next_context(0).iter().map(|c| c.name()).collect();
+        assert_eq!(ctx, vec!["Am", "F", "C", "G"]);
+        assert_eq!(s.next_context(0).last().unwrap().name(), "G");
+        let sug = s.next_suggestions(0);
         assert_eq!(sug.len(), 1);
         assert_eq!(sug[0].label, "stub");
-        // Reproduciendo: manda el acorde bajo el paso del bucle.
+        assert_eq!(s.next_key_label(&s.next_context(0)), None); // stub sin tonalidad
+                                                                // Reproduciendo: el contexto crece desde el inicio del bucle hasta el acorde que suena.
         s.toggle_play();
-        assert_eq!(s.reference_chord(0).unwrap().name(), "Am");
-        assert_eq!(s.reference_chord(16).unwrap().name(), "F");
-        assert_eq!(s.reference_chord(32).unwrap().name(), "C");
-        assert_eq!(s.reference_chord(48).unwrap().name(), "G");
+        assert_eq!(s.next_context(0).last().unwrap().name(), "Am");
+        assert_eq!(s.next_context(16).last().unwrap().name(), "F");
+        assert_eq!(s.next_context(32).last().unwrap().name(), "C");
+        assert_eq!(s.next_context(48).last().unwrap().name(), "G");
+        let ctx_f: Vec<String> = s.next_context(16).iter().map(|c| c.name()).collect();
+        assert_eq!(ctx_f, vec!["Am", "F"]);
+        assert_eq!(
+            s.closing_endpoints().map(|(a, b)| (a.name(), b.name())),
+            Some(("G".to_string(), "Am".to_string()))
+        );
+        assert_eq!(s.closing_suggestions()[0].label, "stub");
+    }
+
+    #[test]
+    fn el_cierre_se_inserta_al_final_del_bucle() {
+        let (mut s, _a, _m) = session(Score::default());
+        // bucle 0..4 con Em fuera: el cierre entra justo después de G y dentro del bucle
+        assert!(s.add_closing(Chord::new(4, Quality::Major))); // E
+        let nombres: Vec<String> = s.state.score.slots.iter().map(|x| x.chord.name()).collect();
+        assert_eq!(nombres, vec!["Am", "F", "C", "G", "E", "Em"]);
+        assert_eq!((s.state.score.head_start, s.state.score.head_len), (0, 5));
+        // si el bucle ya llega al final, el cierre se añade al final y alarga el bucle
+        assert!(s.set_head(0, 6));
+        assert!(s.add_closing(Chord::new(9, Quality::Minor))); // Am
+        assert_eq!(s.state.score.slots.len(), 7);
+        assert_eq!((s.state.score.head_start, s.state.score.head_len), (0, 7));
+        assert_eq!(s.state.score.slots.last().unwrap().chord.name(), "Am");
+    }
+
+    #[test]
+    fn sin_dos_acordes_en_el_bucle_no_hay_cierre() {
+        let (mut s, _a, _m) = session(Score::default());
+        assert!(s.set_head(0, 1));
+        assert_eq!(s.closing_endpoints(), None);
+        assert!(s.closing_suggestions().is_empty());
+        // con un solo acorde en la cinta tampoco
+        let (mut v, _a, _m) = session(Score {
+            bpm: 100.0,
+            head_start: 0,
+            head_len: 1,
+            slots: vec![crate::score::Slot::new(Chord::new(9, Quality::Minor))],
+            synth: SynthPatch::default(),
+        });
+        assert_eq!(v.closing_endpoints(), None);
+        assert!(v.closing_suggestions().is_empty());
+        // al añadir un segundo acorde ya aparecen los cierres
+        assert!(v.add_chord(Chord::new(7, Quality::Major)));
+        assert!(v.closing_endpoints().is_some());
+        assert!(!v.closing_suggestions().is_empty());
     }
 
     #[test]

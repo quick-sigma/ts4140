@@ -79,8 +79,19 @@ tarjeta de ayuda en la pestaña de cintas.
   (1–8 tiempos, burbuja mientras arrastras); cuerpo = mover; clic derecho = quitar.
 - Corchete azul claro de arriba = bucle. Arrastra sus asas (inicio/fin) o su
   cuerpo; lo de fuera del corchete se ve apagado y no suena.
-- Fila "X combina con": su relativa, subdominante, dominante y mismo bajo.
-  Clic en una sugerencia = la añade al final de la cinta.
+- **Siguiente** (columna izquierda): propone el acorde que sigue **según los
+  acordes anteriores** de la cinta. Infiere la tonalidad (24 tonalidades por
+  encaje diatónico y cadencias) y aplica fórmulas de función armónica; p. ej.
+  tras `G` en C mayor: `C` que resuelve a tónica (V->I), `Am` cadencia rota
+  (V->vi), `F` subdominante (V->IV). Con la cinta sonando el contexto va del
+  inicio del bucle al acorde que suena; parada, usa todo el bucle. Clic = la
+  añade al final de la cinta.
+- **Cierre** (columna derecha): acordes puente que van del **último** acorde
+  del bucle al **primero** para cerrarlo y repetir; p. ej. de `G` a `Am`:
+  `C` relativa de Am, `E7` / `E` dominante de Am, `G#dim` sensible de Am.
+  Tiene en cuenta ambos extremos y la tonalidad del bucle. Solo existe si el
+  bucle tiene **al menos dos acordes**. Clic = inserta el acorde al final del
+  bucle (queda dentro del bucle).
 - Botón redondo verde (o Espacio): toca; naranja: para. "velocidad" = tempo.
 - `Retroceso` = quitar el último acorde.
 

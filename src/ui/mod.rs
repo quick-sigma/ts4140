@@ -137,7 +137,7 @@ impl App {
             "3 · El corchete claro de arriba es el bucle: lo que queda dentro se",
             "     repite. Mueve sus asas para elegir qué trozo suena.",
             "4 · Pulsa el botón redondo y escucha. Si no sabes qué acorde va",
-            "     después, mira la fila «combina con».",
+            "     después, mira «Siguiente» (según lo anterior) y «Cierre» (último -> primero).",
         ];
         for (n, line) in body.iter().enumerate() {
             painter.text(
@@ -382,21 +382,107 @@ impl eframe::App for App {
             });
             ui.add_space(6.0);
 
-            // combina con
-            if let Some(r) = self.session.reference_chord(loop_step) {
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(format!("{} combina con:", r.name())).size(13.0).color(Color32::from_gray(160)));
-                    for sug in self.session.suggestions(loop_step) {
-                        let fill = mix(mood_color(sug.chord.mood()), Color32::from_rgb(16, 18, 24), 0.35);
-                        let btn = egui::Button::new(
-                            egui::RichText::new(format!("{}  {}", sug.chord.name(), sug.label)).color(Color32::from_rgb(240, 244, 250)),
-                        )
-                        .fill(fill);
-                        if ui.add(btn).on_hover_text(format!("añade {} al final de la cinta", sug.chord.name())).clicked() {
-                            self.session.add_chord(sug.chord);
+            // sugerencias en dos columnas: «Siguiente» (según los acordes anteriores)
+            // y «Cierre» (último -> primero; solo si el bucle tiene al menos 2 acordes)
+            let next_ctx = self.session.next_context(loop_step);
+            let next_sugs = self.session.next_suggestions(loop_step);
+            let next_key = self.session.next_key_label(&next_ctx);
+            let close_eps = self.session.closing_endpoints();
+            let close_sugs = self.session.closing_suggestions();
+            let mut add_next: Option<Chord> = None;
+            let mut add_close: Option<Chord> = None;
+            ui.columns(2, |cols| {
+                if let Some(r) = next_ctx.last().copied() {
+                    let head = match &next_key {
+                        Some(k) => format!("Siguiente · tras {} (en {}):", r.name(), k),
+                        None => format!("{} combina con:", r.name()),
+                    };
+                    cols[0].label(
+                        egui::RichText::new(head)
+                            .size(12.5)
+                            .color(Color32::from_gray(170)),
+                    );
+                    cols[0].add_space(2.0);
+                    cols[0].horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(5.0, 4.0);
+                        for sug in &next_sugs {
+                            let fill = mix(
+                                mood_color(sug.chord.mood()),
+                                Color32::from_rgb(16, 18, 24),
+                                0.35,
+                            );
+                            let btn = egui::Button::new(
+                                egui::RichText::new(format!(
+                                    "{}  {}",
+                                    sug.chord.name(),
+                                    sug.label
+                                ))
+                                .size(12.0)
+                                .color(Color32::from_rgb(240, 244, 250)),
+                            )
+                            .fill(fill);
+                            if ui
+                                .add(btn)
+                                .on_hover_text(format!(
+                                    "añade {} al final de la cinta (según los acordes anteriores)",
+                                    sug.chord.name()
+                                ))
+                                .clicked()
+                            {
+                                add_next = Some(sug.chord);
+                            }
                         }
-                    }
-                });
+                    });
+                }
+                if let Some((last, first)) = close_eps {
+                    cols[1].label(
+                        egui::RichText::new(format!(
+                            "Cierre · {} -> {} (pasa por):",
+                            last.name(),
+                            first.name()
+                        ))
+                        .size(12.5)
+                        .color(Color32::from_rgb(168, 196, 226)),
+                    );
+                    cols[1].add_space(2.0);
+                    cols[1].horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(5.0, 4.0);
+                        for sug in &close_sugs {
+                            let fill = mix(
+                                mood_color(sug.chord.mood()),
+                                Color32::from_rgb(16, 18, 24),
+                                0.35,
+                            );
+                            let btn = egui::Button::new(
+                                egui::RichText::new(format!(
+                                    "{}  {}",
+                                    sug.chord.name(),
+                                    sug.label
+                                ))
+                                .size(12.0)
+                                .color(Color32::from_rgb(240, 244, 250)),
+                            )
+                            .fill(fill);
+                            if ui
+                                .add(btn)
+                                .on_hover_text(format!(
+                                    "inserta {} al final del bucle para cerrar hacia {}",
+                                    sug.chord.name(),
+                                    first.name()
+                                ))
+                                .clicked()
+                            {
+                                add_close = Some(sug.chord);
+                            }
+                        }
+                    });
+                }
+            });
+            if let Some(c) = add_next {
+                self.session.add_chord(c);
+            }
+            if let Some(c) = add_close {
+                self.session.add_closing(c);
             }
             ui.add_space(6.0);
 
